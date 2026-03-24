@@ -76,7 +76,10 @@ exports.createPlan = async (req, res) => {
     const { title, description, location, dateTime, tags, privacy, maxParticipants, image } = req.body;
 
     if (!title || !location || !dateTime) {
-      return res.status(400).json({ message: 'Please provide all required fields' });
+      return res.status(400).json({ 
+        success: false,
+        message: 'Please provide all required fields (title, location, dateTime)' 
+      });
     }
 
     let normalizedDateTime = dateTime;
@@ -91,7 +94,10 @@ exports.createPlan = async (req, res) => {
     }
 
     if (!normalizedDateTime?.date || !normalizedDateTime?.time) {
-      return res.status(400).json({ message: 'Invalid date/time format. Please select a valid date and time.' });
+      return res.status(400).json({ 
+        success: false,
+        message: 'Invalid date/time format. Please select a valid date and time.' 
+      });
     }
 
     const plan = await Plan.create({
@@ -110,11 +116,15 @@ exports.createPlan = async (req, res) => {
     const populatedPlan = await plan.populate('creator', 'name avatar');
     res.status(201).json({
       success: true,
+      message: 'Plan created successfully',
       plan: populatedPlan
     });
   } catch (error) {
     console.error('Create plan error:', error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ 
+      success: false,
+      message: error.message || 'Failed to create plan'
+    });
   }
 };
 
@@ -166,7 +176,10 @@ exports.getPlanById = async (req, res) => {
       .populate('participants', 'name avatar email');
 
     if (!plan) {
-      return res.status(404).json({ message: 'Plan not found' });
+      return res.status(404).json({ 
+        success: false,
+        message: 'Plan not found' 
+      });
     }
 
     res.status(200).json({
@@ -183,7 +196,10 @@ exports.getPlanById = async (req, res) => {
         plan: mockPlan
       });
     }
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ 
+      success: false,
+      message: error.message || 'Failed to get plan'
+    });
   }
 };
 
@@ -192,11 +208,17 @@ exports.updatePlan = async (req, res) => {
     let plan = await Plan.findById(req.params.id);
 
     if (!plan) {
-      return res.status(404).json({ message: 'Plan not found' });
+      return res.status(404).json({ 
+        success: false,
+        message: 'Plan not found' 
+      });
     }
 
     if (plan.creator.toString() !== req.userId) {
-      return res.status(403).json({ message: 'Not authorized to update this plan' });
+      return res.status(403).json({ 
+        success: false,
+        message: 'Not authorized to update this plan' 
+      });
     }
 
     plan = await Plan.findByIdAndUpdate(req.params.id, req.body, {
@@ -206,11 +228,15 @@ exports.updatePlan = async (req, res) => {
 
     res.status(200).json({
       success: true,
+      message: 'Plan updated successfully',
       plan
     });
   } catch (error) {
     console.error('Update plan error:', error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ 
+      success: false,
+      message: error.message || 'Failed to update plan'
+    });
   }
 };
 
@@ -219,11 +245,17 @@ exports.deletePlan = async (req, res) => {
     const plan = await Plan.findById(req.params.id);
 
     if (!plan) {
-      return res.status(404).json({ message: 'Plan not found' });
+      return res.status(404).json({ 
+        success: false,
+        message: 'Plan not found' 
+      });
     }
 
     if (plan.creator.toString() !== req.userId) {
-      return res.status(403).json({ message: 'Not authorized to delete this plan' });
+      return res.status(403).json({ 
+        success: false,
+        message: 'Not authorized to delete this plan' 
+      });
     }
 
     await Plan.findByIdAndDelete(req.params.id);
@@ -234,38 +266,79 @@ exports.deletePlan = async (req, res) => {
     });
   } catch (error) {
     console.error('Delete plan error:', error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ 
+      success: false,
+      message: error.message || 'Failed to delete plan'
+    });
   }
 };
 
 exports.joinPlan = async (req, res) => {
   try {
+    console.log('Join plan request - User ID:', req.userId, 'Plan ID:', req.params.id);
+    
     const plan = await Plan.findById(req.params.id);
 
     if (!plan) {
-      return res.status(404).json({ message: 'Plan not found' });
+      console.log('Plan not found:', req.params.id);
+      return res.status(404).json({ 
+        success: false,
+        message: 'Plan not found' 
+      });
     }
 
-    if (plan.participants.includes(req.userId)) {
-      return res.status(400).json({ message: 'You are already a participant' });
+    console.log('Plan found:', plan.title, 'Current participants:', plan.participants.length);
+
+    const isAlreadyParticipant = plan.participants.some(
+      p => p.toString() === req.userId
+    );
+
+    if (isAlreadyParticipant) {
+      console.log('User already participant');
+      // Get the current plan state with populated data
+      const currentPlan = await Plan.findById(req.params.id)
+        .populate('creator', 'name avatar')
+        .populate('participants', 'name avatar');
+      
+      return res.status(200).json({ 
+        success: true,
+        alreadyJoined: true,
+        message: 'You are already a participant in this plan',
+        plan: currentPlan
+      });
     }
 
     if (plan.participants.length >= plan.maxParticipants) {
-      return res.status(400).json({ message: 'Plan is full' });
+      console.log('Plan is full');
+      return res.status(400).json({ 
+        success: false,
+        message: 'This plan is full. Maximum participants reached.',
+        maxParticipants: plan.maxParticipants,
+        currentParticipants: plan.participants.length
+      });
     }
 
     plan.participants.push(req.userId);
     await plan.save();
+    console.log('User added to plan successfully');
 
-    const updatedPlan = await plan.populate('creator', 'name avatar').populate('participants', 'name avatar');
+    const updatedPlan = await Plan.findById(req.params.id)
+      .populate('creator', 'name avatar')
+      .populate('participants', 'name avatar');
 
     res.status(200).json({
       success: true,
+      message: 'Successfully joined the plan',
       plan: updatedPlan
     });
   } catch (error) {
     console.error('Join plan error:', error);
-    res.status(500).json({ message: error.message });
+    console.error('Error stack:', error.stack);
+    res.status(500).json({ 
+      success: false,
+      message: error.message || 'Failed to join plan',
+      error: process.env.NODE_ENV === 'development' ? error.stack : undefined
+    });
   }
 };
 
@@ -274,28 +347,48 @@ exports.leavePlan = async (req, res) => {
     const plan = await Plan.findById(req.params.id);
 
     if (!plan) {
-      return res.status(404).json({ message: 'Plan not found' });
+      return res.status(404).json({ 
+        success: false,
+        message: 'Plan not found' 
+      });
     }
 
-    if (!plan.participants.includes(req.userId)) {
-      return res.status(400).json({ message: 'You are not a participant' });
+    const isParticipant = plan.participants.some(
+      p => p.toString() === req.userId
+    );
+
+    if (!isParticipant) {
+      return res.status(400).json({ 
+        success: false,
+        message: 'You are not a participant in this plan' 
+      });
     }
 
     if (plan.creator.toString() === req.userId) {
-      return res.status(400).json({ message: 'Creator cannot leave the plan' });
+      return res.status(400).json({ 
+        success: false,
+        message: 'Plan creator cannot leave the plan. Please delete the plan instead.' 
+      });
     }
 
     plan.participants = plan.participants.filter(p => p.toString() !== req.userId);
     await plan.save();
 
-    const updatedPlan = await plan.populate('creator', 'name avatar').populate('participants', 'name avatar');
+    const updatedPlan = await Plan.findById(req.params.id)
+      .populate('creator', 'name avatar')
+      .populate('participants', 'name avatar');
 
     res.status(200).json({
       success: true,
+      message: 'Successfully left the plan',
       plan: updatedPlan
     });
   } catch (error) {
     console.error('Leave plan error:', error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ 
+      success: false,
+      message: error.message || 'Failed to leave plan',
+      error: process.env.NODE_ENV === 'development' ? error.stack : undefined
+    });
   }
 };
